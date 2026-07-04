@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Speech Emotion Recognition</title>
+    <link rel="stylesheet" href="/static/css/style.css" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="container">
+        <div>
+          <h1>Speech Emotion Recognition</h1>
+          <p>Upload audio, record live voice & video, and get emotion predictions in a premium dark mode interface.</p>
+        </div>
+        <div class="status-pill">
+          <span></span>
+          <div>{{ status_text }}</div>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="panel glow-card">
+        <h2>Real-time emotion prediction</h2>
+        <p>Choose a WAV file, record directly from your camera/microphone, or select a sample dataset entry.</p>
+
+        {% if error %}
+        <div class="error-banner">{{ error }}</div>
+        {% endif %}
+
+        <form method="post" enctype="multipart/form-data">
+          <div class="form-group">
+            <label>Session name</label>
+            <input type="text" name="session_name" placeholder="e.g. Demo run 2026-06-23" />
+          </div>
+
+          <div class="form-group">
+            <label>Notes</label>
+            <input type="text" name="session_notes" placeholder="Optional notes for this recording session" />
+          </div>
+
+          <div class="form-group">
+            <label>Dynamic background</label>
+            <div style="display:flex; gap:10px; align-items:center;">
+              <select id="bg-mode" name="bg_mode">
+                <option value="subtle">Subtle</option>
+                <option value="vibrant">Vibrant</option>
+                <option value="off">Off</option>
+              </select>
+              <input type="color" id="bg-accent-1" value="#45b0ff" title="Accent color 1" />
+              <input type="color" id="bg-accent-2" value="#7f5dff" title="Accent color 2" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Input type</label>
+            <select name="input_mode">
+              <option value="upload" {% if input_mode == 'upload' %}selected{% endif %}>Upload WAV file</option>
+              <option value="record" {% if input_mode == 'record' %}selected{% endif %}>Live recording (Camera + Voice)</option>
+              <option value="sample" {% if input_mode == 'sample' %}selected{% endif %}>Use sample audio</option>
+            </select>
+          </div>
+
+          <div class="form-group" id="upload-block" {% if input_mode != 'upload' %}style="display:none;"{% endif %}>
+            <label>Select WAV file</label>
+            <input type="file" name="audio_file" accept="audio/wav" />
+          </div>
+
+          <div class="form-group" id="record-block" {% if input_mode != 'record' %}style="display:none;"{% endif %}>
+            <label>Live camera & microphone recording</label>
+            <video id="live-video-preview" autoplay muted></video>
+            <div style="display:flex; gap: 12px; flex-wrap: wrap; margin-top: 14px;">
+              <button type="button" class="primary" id="record-button">Start recording</button>
+              <button type="button" class="secondary" id="stop-button" disabled>Stop recording</button>
+              <button type="button" class="secondary" id="start-session-button">Start session</button>
+              <button type="button" class="secondary" id="end-session-button" disabled>End session</button>
+            </div>
+            <p id="recording-status">Click Start recording to capture your voice and video.</p>
+            <p id="live-upload-hint" style="margin-top:10px; color:#99a9cc;">Recorded audio will be attached automatically once you stop. The video will be saved to your gallery.</p>
+            <input type="file" hidden name="audio_file" id="recorded-audio-input" />
+
+            <div id="session-panel" style="margin-top:12px; display:none;">
+              <h4>Recording session takes</h4>
+              <ul id="session-takes" class="session-takes"></ul>
+              <p style="margin-top:8px; color:#9bb0d2;">Click a take to attach it to the form for prediction.</p>
+            </div>
+
+            <div style="margin-top: 30px;">
+              <h3>Saved Recordings Gallery</h3>
+              <div class="gallery-grid">
+                {% for rec in recordings %}
+                <div class="gallery-item">
+                  <video src="{{ rec.url }}" controls></video>
+                  <p>{{ rec.name }}</p>
+                </div>
+                {% endfor %}
+                {% if not recordings %}
+                <p style="color:#9bb0d2; font-size: 0.9rem;">No recordings saved yet.</p>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group" id="sample-block" {% if input_mode != 'sample' %}style="display:none;"{% endif %}>
+            <label>Select a sample clip</label>
+            <select name="sample_path">
+              <option value="">-- Choose a sample --</option>
+              {% for item in sample_files %}
+              <option value="{{ item.path }}" {% if item.path == selected_sample_path %}selected{% endif %}>{{ item.emotion }} / {{ item.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="form-group">
+            <button type="submit" class="primary">Predict emotion</button>
+          </div>
+        </form>
+
+        {% if audio_src %}
+        <div class="audio-preview">
+          <h3>Audio preview</h3>
+          <audio controls src="{{ audio_src }}"></audio>
+        </div>
+        {% endif %}
+
+        {% if prediction %}
+        <div class="metric-grid">
+          <div class="metric">
+            <h3>Predicted emotion</h3>
+            <p>{{ prediction }}</p>
+          </div>
+          <div class="metric">
+            <h3>Input method</h3>
+            <p>{{ input_mode | capitalize }}</p>
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table class="confidence-table">
+            <thead>
+              <tr>
+                <th>Emotion</th>
+                <th>Probability</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if confidence_pairs %}
+                {% for label, probability in confidence_pairs %}
+                <tr>
+                  <td>{{ label }}</td>
+                  <td>{{ '{:.2%}'.format(probability) }}</td>
+                </tr>
+                {% endfor %}
+              {% else %}
+                <tr><td colspan="2">No prediction available</td></tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </section>
+
+      <section class="panel glow-card">
+        <h2>3D live status view</h2>
+        <p>See the system status and evaluation outputs with an immersive interface.</p>
+        <div class="hero-visual">
+          <div class="cube-scene">
+            <div class="cube">
+              <div class="cube-face">Emotion</div>
+              <div class="cube-face">Audio</div>
+              <div class="cube-face">Model</div>
+              <div class="cube-face">Live</div>
+              <div class="cube-face">Predict</div>
+              <div class="cube-face">Ready</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-row">
+          <div class="card metric">
+            <h3>System state</h3>
+            <p>{{ 'Online' if model_ready else 'Offline' }}</p>
+          </div>
+          <div class="card metric">
+            <h3>Total Predictions</h3>
+            <p>{{ analytics.total_predictions }}</p>
+          </div>
+          <div class="card metric">
+            <h3>Recordings Saved</h3>
+            <p>{{ analytics.total_recordings }}</p>
+          </div>
+          <div class="card metric">
+            <h3>Last Prediction</h3>
+            <p style="text-transform: capitalize;">{{ analytics.last_prediction }}</p>
+          </div>
+        </div>
+
+        <h3 style="margin-top:24px;">Model evaluation (Dynamic Charts)</h3>
+        <div class="image-grid" style="display:flex; flex-direction:column; gap:20px;">
+          <div class="img-panel" style="background:transparent; height:auto;">
+            <canvas id="historyChart"></canvas>
+          </div>
+          <div class="img-panel" style="background:transparent; height:auto;">
+            <canvas id="cmChart"></canvas>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      Copyright &copy; 2026 Speech Emotion Recognition Demo. All rights reserved. Jesreen Paul J
+    </footer>
+
+    <script>
+      window.HISTORY_DATA = {{ history_json | safe }};
+      window.EVAL_DATA = {{ eval_json | safe }};
+      window.CLASSES_DATA = {{ classes_json | safe }};
+    </script>
+    <script src="/static/js/main.js"></script>
+  </body>
+</html>
